@@ -4,6 +4,8 @@ Peta dari isi paper ke kode di repositori ini. Setiap baris menunjukkan bagian p
 
 **Paper:** Yang, J., Shi, R., Wei, D., Liu, Z., Zhao, L., Ke, B., Pfister, H., & Ni, B. *MedMNIST v2: A large-scale lightweight benchmark for 2D and 3D biomedical image classification.* arXiv:2110.14795v2 (2022). Scientific Data, 10, 41 (2023).
 
+**Dataset kelompok:** DermaMNIST (HAM10000, citra dermatoskop lesi kulit, multi-class 7 kelas, 10.015 citra, split 7.007 / 1.003 / 2.005, sumber 3×600×450 diubah ke 3×28×28).
+
 **Kode rujukan resmi:**
 * [MedMNIST/MedMNIST](https://github.com/MedMNIST/MedMNIST): library dataset dan evaluator (`pip install medmnist`)
 * [MedMNIST/experiments](https://github.com/MedMNIST/experiments): skrip pelatihan baseline (`MedMNIST2D/train_and_eval_pytorch.py`, `MedMNIST2D/models.py`)
@@ -140,11 +142,11 @@ pip install medmnist
 
 # Baseline paper: ResNet-18, input 28, 3 seed
 for s in 0 1 2; do
-  python train.py --data_flag <subset> --download --as_rgb --seed $s --exp baseline
+  python train.py --data_flag dermamnist --download --as_rgb --seed $s --exp baseline
 done
 
 # Baseline paper: ResNet-18, input 224
-python train.py --data_flag <subset> --download --as_rgb --resize --seed 0 --exp baseline_224
+python train.py --data_flag dermamnist --download --as_rgb --resize --seed 0 --exp baseline_224
 
 # Rekap hasil dan capaian terhadap Tabel 3
 python aggregate.py --results ./output/results.csv
@@ -152,9 +154,9 @@ python aggregate.py --results ./output/results.csv
 
 ## 11. Hasil reproduksi
 
-> Diisi setelah training selesai. Angka paper diambil dari Tabel 3 sesuai subset kelompok.
+> Diisi setelah training selesai. Angka paper dari Tabel 3 (DermaMNIST). Ambang 95% untuk ResNet-18 (28): AUC ≥ 0,871 dan ACC ≥ 0,698.
 
 | Subset | Model | AUC paper | AUC kami (rerata ± std) | ACC paper | ACC kami (rerata ± std) | Capaian ACC | Status |
 |---|---|---|---|---|---|---|---|
-| (isi) | ResNet-18 (28) | | | | | | |
-| (isi) | ResNet-18 (224) | | | | | | |
+| DermaMNIST | ResNet-18 (28) | 0,917 | | 0,735 | | | |
+| DermaMNIST | ResNet-18 (224) | 0,920 | | 0,754 | | | |

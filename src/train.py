@@ -14,9 +14,9 @@ Semua argumen default = pengaturan paper. Flag eksperimen di bagian
 "EKSPERIMEN" default mati, sehingga tanpa flag tambahan hasilnya = baseline.
 
 Contoh baseline paper (ResNet-18, 28):
-  python train.py --data_flag pathmnist --download --as_rgb --seed 0
+  python train.py --data_flag dermamnist --download --as_rgb --seed 0
 Contoh ResNet-18 (224):
-  python train.py --data_flag pathmnist --download --as_rgb --resize
+  python train.py --data_flag dermamnist --download --as_rgb --resize
 """
 
 import argparse
@@ -331,7 +331,7 @@ def main(args):
 def get_parser():
     p = argparse.ArgumentParser(description="Replikasi baseline MedMNIST2D + flag eksperimen")
     # --- argumen kode resmi ---
-    p.add_argument("--data_flag", default="pathmnist", type=str)
+    p.add_argument("--data_flag", default="dermamnist", type=str)
     p.add_argument("--output_root", default="./output", type=str)
     p.add_argument("--num_epochs", default=100, type=int,
                    help="0 = hanya evaluasi model dari --model_path")

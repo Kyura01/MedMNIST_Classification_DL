@@ -31,13 +31,10 @@ import medmnist
 import numpy as np
 import torch
 import torch.nn as nn
-import torch.utils.data as data
-import torchvision.transforms as transforms
-from medmnist import INFO
 from torchvision.models import resnet18, resnet50
-from torchvision.transforms import InterpolationMode
 from tqdm import trange
 
+from dataset import AUGMENTATION_CHOICES, build_dataloaders, build_transforms
 from models import ResNet18, ResNet50, load_imagenet_weights
 
 try:
@@ -59,26 +56,6 @@ def set_seed(seed, deterministic=False):
     if deterministic:
         torch.backends.cudnn.deterministic = True
         torch.backends.cudnn.benchmark = False
-
-
-def build_transforms(args):
-    """Transform evaluasi = kode resmi. Transform train = sama, plus augmentasi bila diminta."""
-    base = []
-    if args.resize:
-        base.append(transforms.Resize((224, 224), interpolation=InterpolationMode.NEAREST))
-    tail = [transforms.ToTensor(), transforms.Normalize(mean=[.5], std=[.5])]
-
-    aug = []
-    if args.augment == "flip_rot":
-        aug = [transforms.RandomHorizontalFlip(), transforms.RandomRotation(15)]
-    elif args.augment == "trivial":
-        aug = [transforms.TrivialAugmentWide()]
-    elif args.augment == "randaugment":
-        aug = [transforms.RandAugment()]
-
-    train_tf = transforms.Compose(base + aug + tail)
-    eval_tf = transforms.Compose(base + tail)
-    return train_tf, eval_tf
 
 
 def build_model(args, n_channels, n_classes):
@@ -190,12 +167,6 @@ def evaluate(model, evaluator, loader, task, criterion, device, save_folder=None
 def main(args):
     set_seed(args.seed, args.deterministic)
 
-    info = INFO[args.data_flag]
-    task = info["task"]
-    n_channels = 3 if args.as_rgb else info["n_channels"]
-    n_classes = len(info["label"])
-    DataClass = getattr(medmnist, info["python_class"])
-
     device = torch.device("cuda" if torch.cuda.is_available() and not args.cpu else "cpu")
     run_name = args.run or f"{args.data_flag}_{args.model_flag}_{224 if args.resize else args.size}_seed{args.seed}"
     out_dir = os.path.join(args.output_root, args.data_flag, f"{run_name}_{time.strftime('%y%m%d_%H%M%S')}")
@@ -203,26 +174,19 @@ def main(args):
     with open(os.path.join(out_dir, "config.json"), "w") as f:
         json.dump(vars(args), f, indent=2)
 
-    print(f"==> Device: {device} | task: {task} | kelas: {n_classes} | output: {out_dir}")
     print("==> Preparing data...")
-    train_tf, eval_tf = build_transforms(args)
-    kw = dict(download=args.download, as_rgb=args.as_rgb, size=args.size, root=args.data_root)
-    if args.data_root:
-        os.makedirs(args.data_root, exist_ok=True)
-    else:
-        kw.pop("root")
-    train_ds = DataClass(split="train", transform=train_tf, **kw)
-    train_ds_eval = DataClass(split="train", transform=eval_tf, **kw)
-    val_ds = DataClass(split="val", transform=eval_tf, **kw)
-    test_ds = DataClass(split="test", transform=eval_tf, **kw)
+    data_bundle = build_dataloaders(args, device)
+    task = data_bundle["task"]
+    n_channels = data_bundle["n_channels"]
+    n_classes = data_bundle["n_classes"]
+    train_ds = data_bundle["train_ds"]
+    train_loader = data_bundle["train_loader"]
+    train_loader_eval = data_bundle["train_loader_eval"]
+    val_loader = data_bundle["val_loader"]
+    test_loader = data_bundle["test_loader"]
 
-    g = torch.Generator().manual_seed(args.seed)
-    lk = dict(batch_size=args.batch_size, num_workers=args.num_workers, pin_memory=device.type == "cuda")
-    train_loader = data.DataLoader(train_ds, shuffle=True, generator=g, **lk)
-    train_loader_eval = data.DataLoader(train_ds_eval, shuffle=False, **lk)
-    val_loader = data.DataLoader(val_ds, shuffle=False, **lk)
-    test_loader = data.DataLoader(test_ds, shuffle=False, **lk)
-    print(f"    train {len(train_ds)} | val {len(val_ds)} | test {len(test_ds)}")
+    print(f"==> Device: {device} | task: {task} | kelas: {n_classes} | output: {out_dir}")
+    print(f"    train {len(train_ds)} | val {len(data_bundle['val_ds'])} | test {len(data_bundle['test_ds'])}")
 
     print("==> Building model...")
     model = build_model(args, n_channels, n_classes).to(device)
@@ -354,7 +318,9 @@ def get_parser():
     p.add_argument("--cpu", action="store_true")
     p.add_argument("--exp", default="baseline", type=str, help="label eksperimen untuk results.csv")
     # --- EKSPERIMEN (default = paper) ---
-    p.add_argument("--augment", default="none", choices=["none", "flip_rot", "trivial", "randaugment"])   # Anggota 1
+    p.add_argument("--augment", "--aug", dest="augment", default="none",
+                   choices=list(AUGMENTATION_CHOICES),
+                   help="variasi augmentasi data Anggota 1 (default: none)")   # Anggota 1
     p.add_argument("--optimizer", default="adam", choices=["adam", "adamw", "sgd"])                        # Anggota 2
     p.add_argument("--scheduler", default="multistep", choices=["multistep", "cosine", "none"])            # Anggota 2
     p.add_argument("--weight_decay", default=0.0, type=float)                                              # Anggota 3

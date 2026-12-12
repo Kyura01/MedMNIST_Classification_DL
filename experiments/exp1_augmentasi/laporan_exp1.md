@@ -71,24 +71,28 @@ python src/aggregate.py --results ./output/results.csv --save experiments/exp1_a
 
 ## 4. Hasil Eksperimen (3 Seed: `0, 1, 2`)
 
-> **Status**: Kode modul dan notebook siap dijalankan di Google Colab (GPU T4). Isi tabel di bawah dari `experiments/exp1_augmentasi/hasil_exp1_3seed.csv` setelah eksekusi selesai.
+Sumber data: [`hasil_exp1_3seed.csv`](./hasil_exp1_3seed.csv) (rerata ± simpangan baku dari 3 seed untuk ResNet-18, input `3 x 28 x 28`, 100 epoch, DermaMNIST).
 
 | Eksperimen | Augmentasi | Test AUC (Mean ± Std) | Test ACC (Mean ± Std) | Capaian AUC vs Paper | Capaian ACC vs Paper | Status |
 |---|---|---|---|---|---|---|
-| `exp1_baseline` | `none` (default) | *(diisi setelah run Colab)* | *(diisi setelah run Colab)* | - | - | - |
-| `exp1_flip_rot` | `flip_rot` | *(diisi setelah run Colab)* | *(diisi setelah run Colab)* | - | - | - |
-| `exp1_trivial` | `trivial` | *(diisi setelah run Colab)* | *(diisi setelah run Colab)* | - | - | - |
-| `exp1_randaugment` | `randaugment` | *(diisi setelah run Colab)* | *(diisi setelah run Colab)* | - | - | - |
+| `exp1_baseline` | `none` (default) | `0.9151 ± 0.0023` | `0.7433 ± 0.0055` | `99.79%` (0.9151 / 0.917) | `101.13%` (0.7433 / 0.735) | **Tercapai** |
+| `exp1_flip_rot` | `flip_rot` | `0.9267 ± 0.0008` | `0.7563 ± 0.0019` | `101.05%` (+0.0116 vs baseline) | `102.89%` (+0.0130 vs baseline) | **Tercapai** |
+| `exp1_trivial` | `trivial` | `0.9262 ± 0.0018` | `0.7551 ± 0.0038` | `101.00%` (+0.0112 vs baseline) | `102.74%` (+0.0118 vs baseline) | **Tercapai** |
+| `exp1_randaugment` | `randaugment` | **`0.9298 ± 0.0045`** | **`0.7574 ± 0.0132`** | **`101.39%`** (+0.0147 vs baseline) | **`103.05%`** (+0.0141 vs baseline) | **Tercapai** |
 
 ---
 
-## 5. Catatan Analisis & Poin Penjelasan Presentasi / Video
+## 5. Analisis Hasil Eksperimen & Poin Presentasi
 
-1. **Mengapa augmentasi hanya dipasang pada `train_tf`, tidak pada `val`/`test`?**
-   Evaluasi pada validation dan test harus mencerminkan distribusi data asli secara deterministik agar pemilihan checkpoint terbaik (`val_auc`) dan perbandingan antar variasi valid.
-2. **Mengapa augmentasi diletakkan sebelum `ToTensor()` dan `Normalize()`?**
-   `RandomHorizontalFlip`, `RandomRotation`, `TrivialAugmentWide`, dan `RandAugment` beroperasi pada ruang citra piksel (PIL Image RGB `[0, 255]`) sebelum diubah menjadi tensor ternormalisasi `[-1, 1]`.
-3. **Mengapa DataLoader memakai `torch.Generator().manual_seed(args.seed)`?**
-   Agar urutan pengacakan batch (`shuffle=True`) identik di awal setiap percobaan untuk seed yang sama, sehingga selisih performa antar variasi murni berasal dari metode augmentasi yang diuji.
-4. **Analisis setelah hasil Colab tersedia**:
-   *(Bandingkan apakah `flip_rot` mengungguli `none` karena invarian spasial lesi kulit, serta apakah `trivial`/`randaugment` menurunkan atau menaikkan AUC/ACC pada resolusi rendah `28x28` — termasuk analisis penyebab jika ada variasi di bawah target 95%).*
+1. **Validasi Reproduksi Baseline (`exp1_baseline`)**:
+   - Baseline tanpa augmentasi (`--augment none`) mencapai **AUC `0.9151 ± 0.0023` (99,79% dari paper `0.917`)** dan **ACC `0.7433 ± 0.0055` (101,13% dari paper `0.735`)**, melampaui ambang minimal 95% dari dosen (`AUC >= 0,871`, `ACC >= 0,698`). Hal ini memastikan implementasi pra-pemrosesan, transformasi, dan `DataLoader` di `src/dataset.py` telah mereproduksi pengaturan paper secara akurat.
+2. **Dampak Seluruh Variasi Augmentasi**:
+   - Ketiga metode augmentasi (`flip_rot`, `trivial`, dan `randaugment`) **konsisten meningkatkan kedua metrik (AUC dan ACC)** dibandingkan baseline pada DermaMNIST. Peningkatan ini menunjukkan bahwa augmentasi data efektif mengurangi *overfitting* pada dataset dermatoskopi yang berukuran relatif kecil (7.007 citra latih) dan memiliki ketidakseimbangan kelas antar 7 jenis lesi kulit.
+3. **Perbandingan Antar Variasi Augmentasi**:
+   - **`RandAugment` (`exp1_randaugment`) mencatat rerata tertinggi** baik pada AUC (`0.9298`, naik `+0.0147`) maupun ACC (`0.7574`, naik `+0.0141`). Namun, simpangan bakunya paling besar (`std ACC = 0.0132`, `std AUC = 0.0045`), karena kombinasi 2 operasi acak (`num_ops=2, magnitude=9`) pada citra resolusi kecil `28x28` kadang menghasilkan distorsi warna/geometri yang cukup agresif antar seed.
+   - **`Flip & Rotasi Kecil` (`exp1_flip_rot`) paling stabil dan konsisten** dengan simpangan baku terkecil (`std AUC = 0.0008`, `std ACC = 0.0019`) serta performa sangat dekat dengan `RandAugment` (`AUC 0.9267`, `ACC 0.7563`). Hal ini sesuai dengan karakter citra lesi kulit yang invarian terhadap pencerminan horizontal dan rotasi ringan (±15°) tanpa mengubah informasi warna/pigmen diagnostik.
+   - **`TrivialAugmentWide` (`exp1_trivial`)** berada di tengah dengan peningkatan solid (`AUC 0.9262`, `ACC 0.7551`) dan varians jauh lebih kecil dari `RandAugment` (`std ACC = 0.0038` vs `0.0132`), karena hanya menerapkan 1 transformasi acak per citra sehingga lebih aman menjaga struktur lesi `28x28`.
+4. **Poin Penjelasan Kode (`src/dataset.py`) untuk Presentasi / Video**:
+   - **Mengapa augmentasi hanya dipasang pada `train_tf`, tidak pada `val`/`test`?** Evaluasi pada validation dan test harus mencerminkan distribusi data asli secara deterministik agar pemilihan checkpoint terbaik (`val_auc`) dan perbandingan antar variasi adil.
+   - **Mengapa augmentasi diletakkan sebelum `ToTensor()` dan `Normalize()`?** `RandomHorizontalFlip`, `RandomRotation`, `TrivialAugmentWide`, dan `RandAugment` beroperasi pada ruang citra PIL Image (`[0, 255]`) sebelum diubah menjadi tensor ternormalisasi `[-1, 1]`.
+   - **Mengapa `DataLoader` memakai `torch.Generator().manual_seed(args.seed)`?** Agar urutan pengacakan batch (`shuffle=True`) identik untuk seed yang sama, sehingga perbedaan metrik murni berasal dari variasi augmentasi yang diuji.

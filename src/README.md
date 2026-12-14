@@ -133,7 +133,7 @@ Semua flag default mati, sehingga tanpa flag tambahan `train.py` menjalankan bas
 | Anggota 1 | Augmentasi data | `--augment flip_rot / trivial / randaugment` | `train.py` baris 71 sampai 77 |
 | Anggota 2 | Optimizer dan penjadwal learning rate | `--optimizer adam / adamw / sgd`, `--scheduler multistep / cosine / none` | `train.py` baris 123 sampai 142 |
 | Anggota 3 | Loss dan regularisasi | `--label_smoothing`, `--weight_decay`, `--class_weighted` | `train.py` baris 107 sampai 120, 125 |
-| Anggota 4 | Arsitektur | `--pretrained` (bobot ImageNet ke layer1 sampai layer4), `--dropout`, `--se` (blok Squeeze and Excitation) | `models.py` baris 19 sampai 31 (`SEBlock`), 102, 133 sampai 157. `train.py` baris 97 sampai 104 |
+| Anggota 4 | Arsitektur | `--pretrained` (bobot ImageNet ke layer1 sampai layer4), `--dropout`, `--se` (blok Squeeze and Excitation), `--cbam` (Convolutional Block Attention Module: channel + spatial attention, posisi sama dengan SE, tidak bisa bersama `--se`) | `models.py` baris 20 sampai 31 (`SEBlock`), 35 sampai 77 (`ChannelAttention`, `SpatialAttention`, `CBAMBlock`), 102 sampai 103 dan 133 sampai 134 (attention sebelum penjumlahan shortcut), 156 (`dropout`), 187 (`load_imagenet_weights`). `train.py` baris 61 sampai 82 (`build_model`), 357 (`--cbam`). Notebook dan hasil: `experiments/exp4_arsitektur/` |
 
 ## 10. Cara menjalankan
 

@@ -1,0 +1,5 @@
+variasi,parameter,tambahan,tambahan_persen
+baseline,11172423,0,0.0
+se,11261503,89080,0.797
+cbam,11262287,89864,0.804
+dropout 0.5,11172423,0,0.0

@@ -68,12 +68,13 @@ def build_model(args, n_channels, n_classes):
         in_f = model.fc.in_features
         model.fc = nn.Sequential(nn.Dropout(args.dropout), nn.Linear(in_f, n_classes)) \
             if args.dropout > 0 else nn.Linear(in_f, n_classes)
-        if args.se:
-            print("[peringatan] --se hanya didukung untuk input 28 (tanpa --resize), diabaikan.")
+        if args.se or args.cbam:
+            print("[peringatan] --se / --cbam hanya didukung untuk input 28 (tanpa --resize), diabaikan.")
         return model
 
     fn = ResNet18 if args.model_flag == "resnet18" else ResNet50
-    model = fn(in_channels=n_channels, num_classes=n_classes, use_se=args.se, dropout=args.dropout)
+    model = fn(in_channels=n_channels, num_classes=n_classes, use_se=args.se, dropout=args.dropout,
+               use_cbam=args.cbam)
     if args.pretrained:
         if n_channels != 3:
             raise ValueError("--pretrained butuh input 3 kanal, tambahkan --as_rgb")
@@ -216,6 +217,34 @@ def evaluate(model, evaluator, loader, task, criterion, device, save_folder=None
     return float(np.mean(losses)), float(auc), float(acc)
 
 
+def append_result(path, fields, row):
+    """Tambah satu baris ke results.csv bersama.
+
+    Bila file lama memakai header berbeda (misalnya dibuat sebelum kolom baru
+    ditambahkan), file ditulis ulang dengan gabungan kolom agar tetap terbaca
+    pandas. Kolom yang tidak ada di baris lama dibiarkan kosong.
+    """
+    if os.path.exists(path):
+        with open(path, newline="") as f:
+            reader = csv.DictReader(f)
+            old_fields = reader.fieldnames or []
+            old_rows = list(reader)
+        if old_fields != fields:
+            merged = list(fields) + [k for k in old_fields if k not in fields]
+            with open(path, "w", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=merged)
+                w.writeheader()
+                w.writerows(old_rows)
+            fields = merged
+        with open(path, "a", newline="") as f:
+            csv.DictWriter(f, fieldnames=fields).writerow(row)
+    else:
+        with open(path, "w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=fields)
+            w.writeheader()
+            w.writerow(row)
+
+
 # ----------------------------------------------------------------------------
 # Main
 # ----------------------------------------------------------------------------
@@ -336,21 +365,17 @@ def main(args):
     summary_path = os.path.join(args.output_root, "results.csv")
     fields = ["run", "exp", "data_flag", "model_flag", "img_size", "seed", "augment", "optimizer",
               "scheduler", "loss", "weight_decay", "label_smoothing", "focal_gamma", "focal_alpha",
-              "class_weighted", "pretrained", "dropout", "se",
+              "class_weighted", "pretrained", "dropout", "se", "cbam",
               "best_epoch", "val_auc", "val_acc", "test_auc", "test_acc", "out_dir"]
-    new = not os.path.exists(summary_path)
-    with open(summary_path, "a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        if new:
-            w.writeheader()
-        w.writerow(dict(run=run_name, exp=args.exp, data_flag=args.data_flag, model_flag=args.model_flag,
-                        img_size=224 if args.resize else args.size, seed=args.seed, augment=args.augment,
-                        optimizer=args.optimizer, scheduler=args.scheduler, loss=args.loss,
-                        weight_decay=args.weight_decay, label_smoothing=eff_ls,
-                        focal_gamma=eff_gamma, focal_alpha=eff_alpha, class_weighted=args.class_weighted,
-                        pretrained=args.pretrained, dropout=args.dropout, se=args.se, best_epoch=best_epoch,
-                        val_auc=res["val_auc"], val_acc=res["val_acc"], test_auc=res["test_auc"],
-                        test_acc=res["test_acc"], out_dir=out_dir))
+    row = dict(run=run_name, exp=args.exp, data_flag=args.data_flag, model_flag=args.model_flag,
+               img_size=224 if args.resize else args.size, seed=args.seed, augment=args.augment,
+               optimizer=args.optimizer, scheduler=args.scheduler, loss=args.loss,
+               weight_decay=args.weight_decay, label_smoothing=eff_ls,
+               focal_gamma=eff_gamma, focal_alpha=eff_alpha, class_weighted=args.class_weighted,
+               pretrained=args.pretrained, dropout=args.dropout, se=args.se, cbam=args.cbam,
+               best_epoch=best_epoch, val_auc=res["val_auc"], val_acc=res["val_acc"],
+               test_auc=res["test_auc"], test_acc=res["test_acc"], out_dir=out_dir)
+    append_result(summary_path, fields, row)
     return res
 
 
@@ -398,6 +423,8 @@ def get_parser():
     p.add_argument("--pretrained", action="store_true")                                                    # Anggota 4
     p.add_argument("--dropout", default=0.0, type=float)                                                   # Anggota 4
     p.add_argument("--se", action="store_true")                                                            # Anggota 4
+    p.add_argument("--cbam", action="store_true",
+                   help="blok CBAM (channel + spatial attention), tidak bisa bersama --se")             # Anggota 4
     return p
 
 

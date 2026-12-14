@@ -1,5 +1,6 @@
 # Laporan Eksperimen Anggota 1 — Pra-pemrosesan, DataLoader & Augmentasi Data
 
+- **Nama**: Fanisa Aulia Safitri
 - **Peran**: Anggota 1 (Pra-pemrosesan data, transformasi, `DataLoader`, dan sumbu eksperimen augmentasi data)
 - **Branch**: `exp1-augmentasi`
 - **Modul Utama**: [`src/dataset.py`](../../src/dataset.py) (terintegrasi dengan [`src/train.py`](../../src/train.py))

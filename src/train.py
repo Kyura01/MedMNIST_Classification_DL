@@ -31,6 +31,7 @@ import medmnist
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torchvision.models import resnet18, resnet50
 from tqdm import trange
 
@@ -82,20 +83,74 @@ def build_model(args, n_channels, n_classes):
     return model
 
 
+class FocalLoss(nn.Module):
+    """Multi-class Focal Loss (Lin et al., 2017) yang stabil secara numerik."""
+
+    def __init__(self, gamma=2.0, alpha=None, reduction="mean"):
+        super().__init__()
+        if gamma < 0:
+            raise ValueError(f"--focal_gamma harus >= 0, diperoleh {gamma}")
+        self.gamma = float(gamma)
+        self.reduction = reduction
+        if alpha is not None:
+            if not isinstance(alpha, torch.Tensor):
+                alpha = torch.tensor(alpha, dtype=torch.float32)
+            self.register_buffer("alpha", alpha.float())
+        else:
+            self.alpha = None
+
+    def forward(self, logits, targets):
+        if targets.ndim > 1:
+            targets = targets.view(-1)
+        targets = targets.long()
+
+        log_probs = F.log_softmax(logits, dim=-1)
+        log_pt = log_probs.gather(1, targets.unsqueeze(1)).squeeze(1)
+        pt = torch.exp(log_pt).clamp(0.0, 1.0)
+
+        focal_factor = (1.0 - pt) ** self.gamma
+        loss = -focal_factor * log_pt
+
+        if self.alpha is not None:
+            alpha_t = self.alpha.to(device=logits.device, dtype=logits.dtype)[targets]
+            loss = alpha_t * loss
+
+        if self.reduction == "mean":
+            return loss.mean()
+        if self.reduction == "sum":
+            return loss.sum()
+        return loss
+
+
+def compute_class_weights(train_dataset, n_classes, device):
+    """Hitung inverse class frequency weights: N / (C * N_c)."""
+    labels = train_dataset.labels.reshape(-1)
+    counts = np.bincount(labels, minlength=n_classes).astype(np.float32)
+    w = counts.sum() / (n_classes * np.maximum(counts, 1))
+    return torch.tensor(w, dtype=torch.float32, device=device), w
+
+
 def build_criterion(args, task, train_dataset, n_classes, device):
     if task == MULTI_LABEL:
-        if args.label_smoothing > 0 or args.class_weighted:
-            print("[peringatan] label smoothing / class weight tidak dipakai untuk tugas multi-label.")
+        if args.loss != "ce" or args.class_weighted:
+            print("[peringatan] loss khusus / class weight tidak dipakai untuk tugas multi-label.")
         return nn.BCEWithLogitsLoss()
 
+    use_balanced_weight = args.class_weighted or (args.loss == "focal" and args.focal_alpha == "balanced")
     weight = None
-    if args.class_weighted:
-        labels = train_dataset.labels.reshape(-1)
-        counts = np.bincount(labels, minlength=n_classes).astype(np.float32)
-        w = counts.sum() / (n_classes * np.maximum(counts, 1))
-        weight = torch.tensor(w, dtype=torch.float32, device=device)
-        print("==> Class weight:", np.round(w, 3).tolist())
-    return nn.CrossEntropyLoss(weight=weight, label_smoothing=args.label_smoothing)
+    if use_balanced_weight:
+        weight, w_np = compute_class_weights(train_dataset, n_classes, device)
+        print("==> Class weight:", np.round(w_np, 3).tolist())
+
+    if args.loss == "ce":
+        return nn.CrossEntropyLoss(weight=weight, label_smoothing=0.0)
+    if args.loss == "label_smoothing":
+        if not (0.0 <= args.label_smoothing < 1.0):
+            raise ValueError(f"--label_smoothing harus di [0, 1), diperoleh {args.label_smoothing}")
+        return nn.CrossEntropyLoss(weight=weight, label_smoothing=args.label_smoothing)
+    if args.loss == "focal":
+        return FocalLoss(gamma=args.focal_gamma, alpha=weight)
+    raise ValueError(args.loss)
 
 
 def build_optimizer(args, model):
@@ -229,6 +284,10 @@ def main(args):
     test_ev = medmnist.Evaluator(args.data_flag, "test", **ev_kw)
 
     criterion = build_criterion(args, task, train_ds, n_classes, device)
+    eff_ls = args.label_smoothing if args.loss == "label_smoothing" else 0.0
+    eff_gamma = args.focal_gamma if args.loss == "focal" else 0.0
+    eff_alpha = args.focal_alpha if args.loss == "focal" else "none"
+    print(f"==> Loss: {args.loss} (ls={eff_ls}, gamma={eff_gamma}, alpha={eff_alpha}) | weight_decay: {args.weight_decay}")
 
     # Mode evaluasi saja (sama dengan --model_path di kode resmi)
     if args.model_path:
@@ -291,6 +350,7 @@ def main(args):
         res[f"{name}_auc"], res[f"{name}_acc"] = auc, acc
 
     log = (f"{args.data_flag}\n"
+           f"loss: {args.loss} (ls={eff_ls}, gamma={eff_gamma}, alpha={eff_alpha}) | weight_decay: {args.weight_decay}\n"
            f"train  auc: {res['train_auc']:.5f}  acc: {res['train_acc']:.5f}\n"
            f"val  auc: {res['val_auc']:.5f}  acc: {res['val_acc']:.5f}\n"
            f"test  auc: {res['test_auc']:.5f}  acc: {res['test_acc']:.5f}\n"
@@ -304,12 +364,14 @@ def main(args):
     # Rekap semua run ke satu CSV bersama (untuk tabel laporan)
     summary_path = os.path.join(args.output_root, "results.csv")
     fields = ["run", "exp", "data_flag", "model_flag", "img_size", "seed", "augment", "optimizer",
-              "scheduler", "weight_decay", "label_smoothing", "class_weighted", "pretrained", "dropout", "se",
-              "cbam", "best_epoch", "val_auc", "val_acc", "test_auc", "test_acc", "out_dir"]
+              "scheduler", "loss", "weight_decay", "label_smoothing", "focal_gamma", "focal_alpha",
+              "class_weighted", "pretrained", "dropout", "se", "cbam",
+              "best_epoch", "val_auc", "val_acc", "test_auc", "test_acc", "out_dir"]
     row = dict(run=run_name, exp=args.exp, data_flag=args.data_flag, model_flag=args.model_flag,
                img_size=224 if args.resize else args.size, seed=args.seed, augment=args.augment,
-               optimizer=args.optimizer, scheduler=args.scheduler, weight_decay=args.weight_decay,
-               label_smoothing=args.label_smoothing, class_weighted=args.class_weighted,
+               optimizer=args.optimizer, scheduler=args.scheduler, loss=args.loss,
+               weight_decay=args.weight_decay, label_smoothing=eff_ls,
+               focal_gamma=eff_gamma, focal_alpha=eff_alpha, class_weighted=args.class_weighted,
                pretrained=args.pretrained, dropout=args.dropout, se=args.se, cbam=args.cbam,
                best_epoch=best_epoch, val_auc=res["val_auc"], val_acc=res["val_acc"],
                test_auc=res["test_auc"], test_acc=res["test_acc"], out_dir=out_dir)
@@ -348,8 +410,15 @@ def get_parser():
                    help="variasi augmentasi data Anggota 1 (default: none)")   # Anggota 1
     p.add_argument("--optimizer", default="adam", choices=["adam", "adamw", "sgd"])                        # Anggota 2
     p.add_argument("--scheduler", default="multistep", choices=["multistep", "cosine", "none"])            # Anggota 2
+    p.add_argument("--loss", default="ce", choices=["ce", "label_smoothing", "focal"],
+                   help="fungsi loss Anggota 3 (default: ce)")                                           # Anggota 3
     p.add_argument("--weight_decay", default=0.0, type=float)                                              # Anggota 3
-    p.add_argument("--label_smoothing", default=0.0, type=float)                                           # Anggota 3
+    p.add_argument("--label_smoothing", default=0.1, type=float,
+                   help="nilai label smoothing, aktif saat --loss label_smoothing (default: 0.1)")        # Anggota 3
+    p.add_argument("--focal_gamma", default=2.0, type=float,
+                   help="parameter fokus gamma saat --loss focal (default: 2.0)")                        # Anggota 3
+    p.add_argument("--focal_alpha", default="none", choices=["none", "balanced"],
+                   help="bobot kelas saat --loss focal (default: none)")                                   # Anggota 3
     p.add_argument("--class_weighted", action="store_true")                                                # Anggota 3
     p.add_argument("--pretrained", action="store_true")                                                    # Anggota 4
     p.add_argument("--dropout", default=0.0, type=float)                                                   # Anggota 4
